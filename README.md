@@ -21,6 +21,12 @@ QUALIFY row_number() OVER (
 ) = 1;
 ```
 
+## Synthetic Bloomberg daily prices
+
+Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.
+
+Prices combine a shared market move with security-specific daily returns. Both price fields carry the same simulated close because the generator omits corporate actions. Each observation becomes available 15 minutes after the simulated 4 p.m. New York close. The CSV records that time in UTC, accounting for daylight saving time.
+
 ## Tests
 
 ```sh
