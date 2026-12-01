@@ -35,6 +35,14 @@ The simplified publication schedule sets `available_at` to 21:00 UTC exactly 45 
 
 Filter on `available_at` before selecting the latest quarter for a point-in-time calculation. The September 2023 data is available when 2024 begins. The December 2023 data becomes available on February 14, 2024, at 21:00 UTC.
 
+## Synthetic Barra monthly risk exposures
+
+Run `python src/generate_risk_exposures.py` to regenerate `data/raw/barra_risk_exposures.csv`. These simulated vendor estimates use the Barra IDs in the security master and are generated independently of the price and fundamentals datasets.
+
+Each security has one snapshot on the last weekday of each month from January 2024 through December 2025. The simplified calendar includes weekday exchange holidays. Each snapshot becomes available at 16:30 New York time, recorded in UTC with daylight saving time applied.
+
+Risk profiles evolve through small monthly changes. Size, value, momentum, and volatility exposures are standardized across securities within each monthly snapshot. Market beta is unitless, and specific risk is an annualized volatility expressed as a decimal fraction, so `0.20` represents 20%.
+
 ## Tests
 
 ```sh
