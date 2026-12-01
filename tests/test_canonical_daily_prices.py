@@ -78,7 +78,7 @@ def test_rejects_nonpositive_prices(connection, column, value):
         insert_price(connection, **{column: value})
 
 
-@pytest.mark.parametrize("column", ["security_id", "source_record_id"])
+@pytest.mark.parametrize("column", ["security_id", "selected_vendor", "source_record_id"])
 @pytest.mark.parametrize("value", ["", " \t"])
 def test_rejects_blank_identifiers(connection, column, value):
     with pytest.raises(duckdb.ConstraintException, match="CHECK constraint failed"):

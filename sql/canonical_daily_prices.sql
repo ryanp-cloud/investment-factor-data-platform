@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS canonical_daily_prices (
     CHECK (close_price > 0),
     CHECK (adjusted_close_price > 0),
     CHECK (regexp_matches(security_id, '[^[:space:]]')),
+    CHECK (regexp_matches(selected_vendor, '[^[:space:]]')),
     CHECK (regexp_matches(source_record_id, '[^[:space:]]')),
     -- DuckDB accepts VARCHAR(3) but leaves length enforcement to this check.
     CHECK (regexp_full_match(currency, '[A-Z]{3}')),
