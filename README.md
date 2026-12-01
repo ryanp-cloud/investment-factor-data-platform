@@ -27,6 +27,14 @@ Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_pri
 
 Prices combine a shared market move with security-specific daily returns. Both price fields carry the same simulated close because the generator omits corporate actions. Each observation becomes available 15 minutes after the simulated 4 p.m. New York close. The CSV records that time in UTC, accounting for daylight saving time.
 
+## Synthetic FactSet quarterly fundamentals
+
+Run `python src/generate_fundamentals.py` to regenerate `data/raw/factset_fundamentals.csv` from the existing security master. The fixed-seed generator writes ten calendar-quarter observations per FactSet ID, from 2023 Q3 through 2025 Q4. It starts from a simulated book value per share and applies small quarterly changes to book equity and shares outstanding.
+
+The simplified publication schedule sets `available_at` to 21:00 UTC exactly 45 calendar days after each period end. The fixture uses a fixed lag for all issuers. Actual filing schedules depend on the issuer and applicable filing requirements.
+
+Filter on `available_at` before selecting the latest quarter for a point-in-time calculation. The September 2023 data is available when 2024 begins. The December 2023 data becomes available on February 14, 2024, at 21:00 UTC.
+
 ## Tests
 
 ```sh
