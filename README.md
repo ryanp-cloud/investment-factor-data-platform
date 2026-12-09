@@ -43,9 +43,22 @@ Each security has one snapshot on the last weekday of each month from January 20
 
 Risk profiles evolve through small monthly changes. Size, value, momentum, and volatility exposures are standardized across securities within each monthly snapshot. Market beta is unitless, and specific risk is an annualized volatility expressed as a decimal fraction, so `0.20` represents 20%.
 
+## Bloomberg price staging
+
+From the repository root, install the pinned dependencies and run the ingestion pipeline.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_bloomberg_prices.py --database data/staging.duckdb
+```
+
+The loader reads the checked-in Bloomberg CSV and security master with Polars. It requires all 26,100 observations and validates vendor mappings, unique record IDs and security-date pairs, positive prices and whole-share volumes, ISO 4217 currency codes, and availability timestamps with explicit offsets. Prices allow up to 12 integral digits and six fractional digits, matching `DECIMAL(18,6)`.
+
+DuckDB stores the full snapshot in `stg_bloomberg_prices`, including the Bloomberg ID, internal security ID, and source record ID. Availability is stored as a `TIMESTAMPTZ` representing the source instant. A successful run replaces all staging rows in one transaction. Validation and database write failures preserve the last committed snapshot, and rerunning identical inputs yields the same rows.
+
 ## Tests
 
 ```sh
-python -m pip install duckdb pytest
+python -m pip install -r requirements.txt pytest==9.2.0
 python -m pytest
 ```
