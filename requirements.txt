@@ -1,0 +1,4 @@
+duckdb==2.0.1
+polars==1.44.2
+pyarrow==26.0.1
+pycountry==26.2.16
