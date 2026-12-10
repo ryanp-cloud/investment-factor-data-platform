@@ -9,17 +9,17 @@ Run `sql/canonical_daily_prices.sql` in DuckDB to create `canonical_daily_prices
 
 When a vendor corrects a historical price, append a row for the same security and trade date at a later as-of cutoff. Preserve the original row and record the corrected version's own availability and source identifiers. This lets a backtest reproduce the price it could have used at the time, including when an adjusted price was revised later.
 
-For a point-in-time read, bind `$cutoff` to a timezone-aware timestamp and take the latest eligible row per security and trade date.
+After installing the pinned dependencies, stage Bloomberg prices and publish them with an explicit timezone-aware ISO-8601 cutoff.
 
-```sql
-SELECT *
-FROM canonical_daily_prices
-WHERE asof_timestamp <= $cutoff
-QUALIFY row_number() OVER (
-    PARTITION BY security_id, trade_date
-    ORDER BY asof_timestamp DESC
-) = 1;
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_bloomberg_prices.py --database data/staging.duckdb
+python src/publish_canonical_prices.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
 ```
+
+The publisher uses the existing schema and includes staged observations available at or before the cutoff. It appends new or changed versions in one transaction and skips rows identical to the latest canonical version visible at that cutoff. A price or lineage conflict at the exact cutoff aborts the transaction. Prior versions remain available for historical queries.
+
+For a point-in-time read, execute `sql/canonical_prices_asof.sql` with a timezone-aware `$cutoff` parameter. It selects the latest canonical version per security and trade date whose publication cutoff and source availability are both at or before the query cutoff.
 
 ## Synthetic Bloomberg daily prices
 
