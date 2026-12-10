@@ -148,6 +148,44 @@ with duckdb.connect("data/staging.duckdb", read_only=True) as database:
     rows = database.execute(query, {"cutoff": cutoff}).fetchall()
 ```
 
+## 63-trading-day synthetic market beta
+
+Stage and publish the canonical Bloomberg prices before running the read-only beta query.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_bloomberg_prices.py --database data/staging.duckdb
+python src/publish_canonical_prices.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+python src/compute_beta.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+```
+
+`SYNTH-EW-50` is the arithmetic mean of the daily simple returns of the 50 fixed synthetic securities, `US-EQ-0001` through `US-EQ-0050`. Each constituent has weight 1/50 for each day's return, which assumes daily rebalancing with no transaction costs. Each constituent's own return contributes to its benchmark, creating self-inclusion bias in the covariance. Fixed membership also limits the benchmark to this synthetic universe.
+
+The query selects the latest eligible canonical price per security and date before calculating simple returns from adjusted closes. Both canonical publication and source availability must be at or before the cutoff. It pairs each stock's return with the benchmark on the same date and divides sample covariance by sample benchmark variance.
+
+A date needs all 50 constituent returns to have a benchmark return. Trading dates come from the union of eligible canonical price dates. The window is the latest 63 of those dates through each security's `factor_date`, which is its latest eligible trade date. Missing pairs stay in the window and reduce `paired_observation_count`. Beta is NULL if there are fewer than 63 valid pairs or benchmark variance is zero or NULL. The CLI writes NULL as an empty CSV field.
+
+At the example cutoff, `US-EQ-0001` uses 63 paired return dates from October 6 through December 31, 2025, and has beta of approximately `1.3780166754`. For a cutoff before the first canonical publication, the query returns zero rows.
+
+```csv
+security_id,factor_date,benchmark_id,paired_observation_count,beta_63d,asof_cutoff
+US-EQ-0001,2025-12-31,SYNTH-EW-50,63,1.378016675400877,2026-01-01T00:00:00+00:00
+```
+
+To execute the same SQL from Python, bind a timezone-aware cutoff.
+
+```python
+from datetime import datetime
+from pathlib import Path
+
+import duckdb
+
+query = Path("sql/factor_beta_63d.sql").read_text(encoding="utf-8")
+cutoff = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
+with duckdb.connect("data/staging.duckdb", read_only=True) as database:
+    rows = database.execute(query, {"cutoff": cutoff}).fetchall()
+```
+
 ## Synthetic Bloomberg daily prices
 
 Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.
