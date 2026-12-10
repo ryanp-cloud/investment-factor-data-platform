@@ -48,6 +48,34 @@ with duckdb.connect("data/staging.duckdb", read_only=True) as database:
     rows = database.execute(query, {"cutoff": cutoff}).fetchall()
 ```
 
+## Canonical monthly risk exposures
+
+From the repository root, install the pinned dependencies, stage Barra risk exposures, and publish with explicit timezone-aware cutoffs.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_barra_risk_exposures.py --database data/staging.duckdb
+python src/publish_canonical_barra_risk.py --database data/staging.duckdb --asof 2024-01-31T21:30:00+00:00
+python src/publish_canonical_barra_risk.py --database data/staging.duckdb --asof 2025-01-01T00:00:00+00:00
+python src/publish_canonical_barra_risk.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+```
+
+These cutoffs yield 50, 600, and 1,200 visible rows, respectively. The publisher copies all six model values as doubles and preserves the source record ID and availability instant. The schema uses the New York market calendar date for `risk_date` and checks that the source was available on or after that date in New York. Later corrections append versions, identical observations are skipped, and same-cutoff conflicts roll back the transaction.
+
+Bind a timezone-aware `$cutoff` to `sql/canonical_barra_risk_asof.sql` to retrieve the latest eligible version per security and risk date. The query filters both the publication cutoff and source availability.
+
+```python
+from datetime import datetime
+from pathlib import Path
+
+import duckdb
+
+query = Path("sql/canonical_barra_risk_asof.sql").read_text(encoding="utf-8")
+cutoff = datetime.fromisoformat("2025-01-01T00:00:00+00:00")
+with duckdb.connect("data/staging.duckdb", read_only=True) as database:
+    rows = database.execute(query, {"cutoff": cutoff}).fetchall()
+```
+
 ## Synthetic Bloomberg daily prices
 
 Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.

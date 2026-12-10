@@ -41,6 +41,7 @@ def publish_versions(
     value_columns: tuple[str, ...],
     vendor: str,
     record_label: str,
+    include_currency: bool = True,
 ) -> int:
     if asof.utcoffset() is None:
         raise ValueError("The as-of timestamp requires an explicit UTC offset")
@@ -50,7 +51,7 @@ def publish_versions(
     staging = quote_identifier(staging_table)
     canonical = quote_identifier(canonical_table)
     period = quote_identifier(date_column)
-    payload_columns = (*value_columns, "currency")
+    payload_columns = (*value_columns, "currency") if include_currency else value_columns
     staged_values = ", ".join(f"staged.{quote_identifier(column)}" for column in payload_columns)
     previous_values = ", ".join(f"previous.{quote_identifier(column)}" for column in payload_columns)
 
