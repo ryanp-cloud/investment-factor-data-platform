@@ -5,7 +5,11 @@ from pathlib import Path
 
 import duckdb
 import polars as pl
-from pycountry import currencies
+
+if __package__:
+    from .staging_validation import CURRENCY_CODES, nonblank, parse_available_at, read_security_mapping, validate_rows
+else:
+    from staging_validation import CURRENCY_CODES, nonblank, parse_available_at, read_security_mapping, validate_rows
 
 
 DATA_ROOT = Path(__file__).resolve().parents[1] / "data"
@@ -16,7 +20,6 @@ EXPECTED_ROWS = 26_100
 PRICE_COLUMNS = ("close_price", "adjusted_close_price")
 PRICE_DTYPE = pl.Decimal(18, 6)
 PRICE_PATTERN = r"^\+?(?:[0-9]{1,12}(?:\.[0-9]{1,6})?|\.[0-9]{1,6})$"
-CURRENCY_CODES = sorted(currency.alpha_3 for currency in currencies if currency.alpha_3 not in {"XXX", "XTS"})
 SOURCE_COLUMNS = (
     "source_record_id",
     "bloomberg_id",
@@ -43,32 +46,8 @@ CREATE TABLE IF NOT EXISTS stg_bloomberg_prices (
 """
 
 
-def nonblank(column: str) -> pl.Expr:
-    return pl.col(column).str.strip_chars().str.len_chars() > 0
-
-
-def validate_rows(frame: pl.DataFrame, source: str, checks: dict[str, pl.Expr]) -> None:
-    failures = frame.select(
-        (~valid.fill_null(False)).sum().alias(message) for message, valid in checks.items()
-    ).row(0, named=True)
-    if any(failures.values()):
-        details = ", ".join(f"{message} ({count})" for message, count in failures.items() if count)
-        raise ValueError(f"{source} validation failed. Invalid row counts: {details}")
-
-
 def load_validated_prices(prices_path: Path, security_master_path: Path) -> pl.DataFrame:
-    master = pl.read_csv(
-        security_master_path, columns=["bloomberg_id", "security_id"], infer_schema=False
-    )
-    validate_rows(
-        master,
-        "Security master",
-        {
-            "blank bloomberg_id": nonblank("bloomberg_id"),
-            "blank security_id": nonblank("security_id"),
-            "duplicate bloomberg_id": ~pl.col("bloomberg_id").is_duplicated(),
-        },
-    )
+    master = read_security_mapping(security_master_path, "bloomberg_id")
 
     # Read text first to validate precision and avoid inferred floats or naive timestamps.
     prices = pl.read_csv(prices_path, columns=SOURCE_COLUMNS, infer_schema=False).with_columns(
@@ -80,13 +59,7 @@ def load_validated_prices(prices_path: Path, security_master_path: Path) -> pl.D
             for column in PRICE_COLUMNS
         ),
         pl.col("volume").cast(pl.Int64, strict=False),
-        pl.when(~pl.col("available_at").str.contains(r"\.[0-9]{7}"))
-        .then(
-            pl.col("available_at").str.to_datetime(
-                format="%+", time_unit="us", time_zone="UTC", strict=False
-            )
-        )
-        .alias("available_at"),
+        parse_available_at(),
     )
     # Keep unmatched observations in the batch so validation can reject them.
     prices = prices.join(master, on="bloomberg_id", how="left", validate="m:1")
