@@ -56,6 +56,19 @@ The loader reads the checked-in Bloomberg CSV and security master with Polars. I
 
 DuckDB stores the full snapshot in `stg_bloomberg_prices`, including the Bloomberg ID, internal security ID, and source record ID. Availability is stored as a `TIMESTAMPTZ` representing the source instant. A successful run replaces all staging rows in one transaction. Validation and database write failures preserve the last committed snapshot, and rerunning identical inputs yields the same rows.
 
+## FactSet fundamentals staging
+
+From the repository root, use the pinned dependencies to load the FactSet snapshot.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_factset_fundamentals.py --database data/staging.duckdb
+```
+
+Polars validates all 500 observations against the security master. The loader requires nonblank identifiers, unique source records and security-quarter pairs, positive book equity and whole-share counts, and ISO 4217 currencies. The UTC date of each timezone-aware availability timestamp must fall after its fiscal period end.
+
+The `stg_factset_fundamentals` table retains the source record ID, FactSet ID, internal security ID, and source availability instant. DuckDB stores book equity as `DECIMAL(20,2)`, shares as `BIGINT`, quarter ends as `DATE`, and availability as `TIMESTAMPTZ`. Each successful run replaces the full staging snapshot in one transaction. A failed run preserves the previous commit, and identical inputs produce identical staging rows.
+
 ## Tests
 
 ```sh
