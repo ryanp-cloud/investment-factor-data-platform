@@ -69,6 +69,19 @@ Polars validates all 500 observations against the security master. The loader re
 
 The `stg_factset_fundamentals` table retains the source record ID, FactSet ID, internal security ID, and source availability instant. DuckDB stores book equity as `DECIMAL(20,2)`, shares as `BIGINT`, quarter ends as `DATE`, and availability as `TIMESTAMPTZ`. Each successful run replaces the full staging snapshot in one transaction. A failed run preserves the previous commit, and identical inputs produce identical staging rows.
 
+## Barra risk exposures staging
+
+From the repository root, use the pinned dependencies to load the Barra snapshot.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_barra_risk_exposures.py --database data/staging.duckdb
+```
+
+Polars validates all 1,200 observations and maps the Barra IDs to 50 internal securities over 24 last-weekday monthly dates. The loader requires finite model values, positive market beta and specific risk, and unique source IDs and security-date pairs. Standardized style exposures can be positive, zero, or negative. The New York calendar date of each timezone-aware availability timestamp must be on or after its risk date.
+
+DuckDB stores the vendor and internal identifiers, risk date, source availability instant, and double-precision model values in `stg_barra_risk_exposures`. All three staging loaders can use the same database file. Each replaces its own snapshot in a single transaction, so failures preserve the previous snapshot and identical reruns produce the same rows.
+
 ## Tests
 
 ```sh

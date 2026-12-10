@@ -3,12 +3,13 @@
 import argparse
 from pathlib import Path
 
-import duckdb
 import polars as pl
 
 if __package__:
+    from .staging_publish import replace_snapshot
     from .staging_validation import CURRENCY_CODES, nonblank, parse_available_at, read_security_mapping, validate_rows
 else:
+    from staging_publish import replace_snapshot
     from staging_validation import CURRENCY_CODES, nonblank, parse_available_at, read_security_mapping, validate_rows
 
 
@@ -95,14 +96,7 @@ def ingest_factset_fundamentals(
     security_master_path: Path = SECURITY_MASTER_PATH,
 ) -> int:
     fundamentals = load_validated_fundamentals(fundamentals_path, security_master_path)
-    with duckdb.connect(str(database_path)) as database:
-        database.register("factset_batch", fundamentals.to_arrow())
-        # Closing the connection on an exception rolls back the open transaction.
-        database.begin()
-        database.execute(CREATE_STAGING_TABLE)
-        database.execute("DELETE FROM stg_factset_fundamentals")
-        database.execute("INSERT INTO stg_factset_fundamentals BY NAME SELECT * FROM factset_batch")
-        database.commit()
+    replace_snapshot(database_path, "stg_factset_fundamentals", CREATE_STAGING_TABLE, fundamentals)
     return fundamentals.height
 
 
