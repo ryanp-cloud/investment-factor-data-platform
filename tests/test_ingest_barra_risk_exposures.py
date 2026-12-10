@@ -152,6 +152,8 @@ def test_ingestion_rejects_duplicates(tmp_path, source_rows, column, message):
         ("specific_risk_annualized", "-0.01", "nonpositive specific_risk_annualized"),
         ("available_at", "2024-01-31T21:30:00", "invalid timezone-aware available_at"),
         ("available_at", "2024-01-30T23:59:59Z", "available_at must be on or after risk_date"),
+        ("available_at", "2024-01-30T19:00:00-05:00", "available_at must be on or after risk_date"),
+        ("available_at", "2024-01-31T04:59:59Z", "available_at must be on or after risk_date"),
     ],
 )
 def test_ingestion_rejects_bad_values(tmp_path, source_rows, column, value, message):
@@ -214,7 +216,7 @@ def test_replacement_allows_same_day_availability(staged_database, tmp_path, sou
     source_rows[0].update(
         source_record_id=revised_id,
         momentum_exposure="-1.25",
-        available_at="2024-01-30T19:00:00-05:00",
+        available_at="2024-01-31T16:30:00-05:00",
     )
     path = write_csv(tmp_path / "risk.csv", source_rows)
 
@@ -229,7 +231,17 @@ def test_replacement_allows_same_day_availability(staged_database, tmp_path, sou
             [original_id, revised_id],
         ).fetchall()
 
-    assert records == [(revised_id, -1.25, datetime(2024, 1, 31, tzinfo=timezone.utc))]
+    assert records == [(revised_id, -1.25, datetime(2024, 1, 31, 21, 30, tzinfo=timezone.utc))]
+
+
+def test_staging_constraint_rejects_previous_new_york_date(staged_database, source_rows):
+    available_at = datetime.fromisoformat("2024-01-30T19:00:00-05:00")
+    with duckdb.connect(str(staged_database)) as database:
+        with pytest.raises(duckdb.ConstraintException, match="CHECK constraint failed"):
+            database.execute(
+                "UPDATE stg_barra_risk_exposures SET available_at = ? WHERE source_record_id = ?",
+                [available_at, source_rows[0]["source_record_id"]],
+            )
 
 
 def test_repeated_ingestion_is_idempotent(staged_database):

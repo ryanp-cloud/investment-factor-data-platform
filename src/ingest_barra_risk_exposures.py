@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS stg_barra_risk_exposures (
     ),
     available_at TIMESTAMPTZ NOT NULL,
     UNIQUE (security_id, risk_date),
-    CHECK (CAST(available_at AT TIME ZONE 'UTC' AS DATE) >= risk_date)
+    CHECK (CAST(available_at AT TIME ZONE 'America/New_York' AS DATE) >= risk_date)
 )
 """
 
@@ -68,6 +68,7 @@ def load_validated_risk_exposures(
     exposures = exposures.join(master, on="barra_id", how="left", validate="m:1")
     risk_date = pl.col("risk_date")
     available_at = pl.col("available_at")
+    new_york_available_date = available_at.dt.convert_time_zone("America/New_York").dt.date()
     validate_rows(
         exposures,
         "Barra risk exposures",
@@ -85,7 +86,7 @@ def load_validated_risk_exposures(
             "nonpositive market_beta": pl.col("market_beta") > 0,
             "nonpositive specific_risk_annualized": pl.col("specific_risk_annualized") > 0,
             "invalid timezone-aware available_at": available_at.is_not_null(),
-            "available_at must be on or after risk_date": available_at.dt.date() >= risk_date,
+            "available_at must be on or after risk_date": new_york_available_date >= risk_date,
         },
     )
     if exposures.height != EXPECTED_ROWS:

@@ -78,7 +78,7 @@ python -m pip install -r requirements.txt
 python src/ingest_barra_risk_exposures.py --database data/staging.duckdb
 ```
 
-Polars validates all 1,200 observations and maps the Barra IDs to 50 internal securities over 24 last-weekday monthly dates. The loader requires finite model values, positive market beta and specific risk, and unique source IDs and security-date pairs. Standardized style exposures can be positive, zero, or negative. The UTC date of each timezone-aware availability timestamp must be on or after its risk date.
+Polars validates all 1,200 observations and maps the Barra IDs to 50 internal securities over 24 last-weekday monthly dates. The loader requires finite model values, positive market beta and specific risk, and unique source IDs and security-date pairs. Standardized style exposures can be positive, zero, or negative. The New York calendar date of each timezone-aware availability timestamp must be on or after its risk date.
 
 DuckDB stores the vendor and internal identifiers, risk date, source availability instant, and double-precision model values in `stg_barra_risk_exposures`. All three staging loaders can use the same database file. Each replaces its own snapshot in a single transaction, so failures preserve the previous snapshot and identical reruns produce the same rows.
 
