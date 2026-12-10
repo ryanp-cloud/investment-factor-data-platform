@@ -3,12 +3,13 @@
 import argparse
 from pathlib import Path
 
-import duckdb
 import polars as pl
 
 if __package__:
+    from .staging_publish import replace_snapshot
     from .staging_validation import CURRENCY_CODES, nonblank, parse_available_at, read_security_mapping, validate_rows
 else:
+    from staging_publish import replace_snapshot
     from staging_validation import CURRENCY_CODES, nonblank, parse_available_at, read_security_mapping, validate_rows
 
 
@@ -90,14 +91,7 @@ def ingest_bloomberg_prices(
     security_master_path: Path = SECURITY_MASTER_PATH,
 ) -> int:
     prices = load_validated_prices(prices_path, security_master_path)
-    with duckdb.connect(str(database_path)) as database:
-        database.register("bloomberg_batch", prices.to_arrow())
-        # Closing the connection on an exception rolls back the open transaction.
-        database.begin()
-        database.execute(CREATE_STAGING_TABLE)
-        database.execute("DELETE FROM stg_bloomberg_prices")
-        database.execute("INSERT INTO stg_bloomberg_prices BY NAME SELECT * FROM bloomberg_batch")
-        database.commit()
+    replace_snapshot(database_path, "stg_bloomberg_prices", CREATE_STAGING_TABLE, prices)
     return prices.height
 
 
