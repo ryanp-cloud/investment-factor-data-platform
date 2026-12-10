@@ -21,6 +21,33 @@ The publisher uses the existing schema and includes staged observations availabl
 
 For a point-in-time read, execute `sql/canonical_prices_asof.sql` with a timezone-aware `$cutoff` parameter. It selects the latest canonical version per security and trade date whose publication cutoff and source availability are both at or before the query cutoff.
 
+## Canonical quarterly fundamentals
+
+From the repository root, install the pinned dependencies, stage FactSet fundamentals, and publish at explicit timezone-aware cutoffs.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_factset_fundamentals.py --database data/staging.duckdb
+python src/publish_canonical_fundamentals.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+python src/publish_canonical_fundamentals.py --database data/staging.duckdb --asof 2026-03-01T00:00:00+00:00
+```
+
+On a fresh database, the January run publishes 450 rows. The March run appends 50 rows for the December 2025 quarter, bringing the visible total to 500. Each row preserves the FactSet source record ID, availability instant, exact book equity, and whole-share count. Restatements append a new version, identical reruns append zero rows, and conflicts at the same cutoff abort the transaction.
+
+For a point-in-time read, pass a timezone-aware `$cutoff` to `sql/canonical_fundamentals_asof.sql`. It returns the latest version per security and fiscal period end when both the publication cutoff and source availability are at or before the query cutoff.
+
+```python
+from datetime import datetime
+from pathlib import Path
+
+import duckdb
+
+query = Path("sql/canonical_fundamentals_asof.sql").read_text(encoding="utf-8")
+cutoff = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
+with duckdb.connect("data/staging.duckdb", read_only=True) as database:
+    rows = database.execute(query, {"cutoff": cutoff}).fetchall()
+```
+
 ## Synthetic Bloomberg daily prices
 
 Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.
