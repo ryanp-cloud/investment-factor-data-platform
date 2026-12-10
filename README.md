@@ -76,6 +76,42 @@ with duckdb.connect("data/staging.duckdb", read_only=True) as database:
     rows = database.execute(query, {"cutoff": cutoff}).fetchall()
 ```
 
+## 12-1 momentum
+
+Stage and publish the canonical Bloomberg prices before running the read-only factor query.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_bloomberg_prices.py --database data/staging.duckdb
+python src/publish_canonical_prices.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+python src/compute_momentum.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+```
+
+The query selects the latest eligible canonical version for each security and trade date. Both its publication cutoff and source availability must be at or before the requested cutoff. For each security, `factor_date` is the latest eligible trade date. The factor divides the adjusted close 21 observations earlier by the adjusted close 252 observations earlier and subtracts 1. A security with fewer than 253 eligible observations has a NULL factor, shown as an empty CSV field.
+
+On a database first published at `2026-01-01T00:00:00+00:00`, earlier canonical cutoffs return zero rows. A 2024 factor snapshot requires canonical versions visible at the requested 2024 cutoff and enough eligible price history.
+
+The CLI writes CSV to stdout. For `US-EQ-0001`, the start price is from January 13, 2025, and the end price is from December 2, 2025.
+
+```csv
+security_id,factor_date,start_price,end_price,momentum_12_1,asof_cutoff
+US-EQ-0001,2025-12-31,172.500000,148.000000,-0.1420289855072464,2026-01-01T00:00:00+00:00
+```
+
+To execute the same SQL from Python, bind a timezone-aware cutoff.
+
+```python
+from datetime import datetime
+from pathlib import Path
+
+import duckdb
+
+query = Path("sql/factor_momentum_12_1.sql").read_text(encoding="utf-8")
+cutoff = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
+with duckdb.connect("data/staging.duckdb", read_only=True) as database:
+    rows = database.execute(query, {"cutoff": cutoff}).fetchall()
+```
+
 ## Synthetic Bloomberg daily prices
 
 Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.
