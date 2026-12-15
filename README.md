@@ -186,6 +186,44 @@ with duckdb.connect("data/staging.duckdb", read_only=True) as database:
     rows = database.execute(query, {"cutoff": cutoff}).fetchall()
 ```
 
+## Point-in-time size and valuation
+
+Stage and publish both vendors before running the read-only size and value query.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_bloomberg_prices.py --database data/staging.duckdb
+python src/ingest_factset_fundamentals.py --database data/staging.duckdb
+python src/publish_canonical_prices.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+python src/publish_canonical_fundamentals.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+python src/compute_size_value.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+```
+
+The query selects the latest eligible version of each price and quarterly report. Both canonical publication and source availability must be at or before the cutoff. For each security, it uses the latest eligible trade date and the latest eligible fiscal period ending on or before that date. The December 2025 report first becomes available on February 14, 2026, at 21:00 UTC. A query can use it once an eligible canonical publication exists.
+
+Market cap multiplies the unadjusted close by reported shares outstanding using exact decimal arithmetic. Book-to-market divides USD book equity by market cap and returns a floating-point ratio. Both factors require positive inputs and USD currencies for the selected price and report. Missing fundamentals or invalid inputs leave the price row visible with NULL factors, shown as empty CSV fields. Source record IDs identify the selected inputs.
+
+`price_date` is the trading date of the selected close. `asof_cutoff` is the time at which the system selects both inputs, so a report published after the price date can be eligible by the cutoff. Stale closing prices and quarterly share counts can limit the reliability of these valuations. Historical backtests require canonical records published by their historical cutoffs.
+
+```csv
+security_id,price_date,fiscal_period_end,close_price,shares_outstanding,book_equity_usd,market_cap_usd,book_to_market,price_source_record_id,fundamental_source_record_id,asof_cutoff
+US-EQ-0001,2025-12-31,2025-09-30,143.530000,552600338,6622086459.37,79314726513.140000,0.0834912600785798,SYNTH-BBG-0001-2025-12-31,SYNTH-FDS-0001-2025-09-30,2026-01-01T00:00:00+00:00
+```
+
+Use `sql/factor_size_value.sql` directly by binding a timezone-aware cutoff.
+
+```python
+from datetime import datetime
+from pathlib import Path
+
+import duckdb
+
+query = Path("sql/factor_size_value.sql").read_text(encoding="utf-8")
+cutoff = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
+with duckdb.connect("data/staging.duckdb", read_only=True) as database:
+    rows = database.execute(query, {"cutoff": cutoff}).fetchall()
+```
+
 ## Synthetic Bloomberg daily prices
 
 Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.
