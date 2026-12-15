@@ -262,6 +262,60 @@ US-EQ-0001,2025-12-31,-0.1420289855072464,0.35687552015127144,1.378016675400877,
 
 The first canonical publication determines how far back the dataset can be queried. A database first published on January 1, 2026, returns zero securities at earlier cutoffs. Valuations still depend on the age of the selected price and reported shares, and beta retains the synthetic benchmark's fixed membership and self-inclusion assumptions. The four readers open separate read-only connections, so run the builder against stable canonical data for a consistent cross-factor result.
 
+## Unified factor data quality
+
+After staging and publishing as shown above, validate the same point-in-time dataset with the JSON CLI.
+
+```sh
+python src/validate_factor_dataset.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00 --format json
+```
+
+`validate_factor_dataset(rows, asof, config=None)` checks the unified rows in memory. It measures non-null completeness for all five factors and validates unique security/cutoff keys, numeric ranges, date ordering, and source record IDs. Negative finite beta and zero volatility are valid. Completeness counts populated values independently of their validity. The validator leaves the original factor values, including decimal market capitalization, intact.
+
+- **PASS** means the snapshot has no validation issues. The CLI exits zero.
+- **WARN** means coverage fell below its threshold, an input exceeded its age limit, or the cutoff has zero eligible securities. The CLI exits zero. An empty report uses JSON `null` for completeness percentages.
+- **FAIL** means at least one structural error was found. The CLI writes the report and exits nonzero. Input and database errors appear on stderr.
+
+Default warnings apply below 90% completeness for any factor, above seven calendar days for the price date, or above 150 calendar days for the fiscal period end. Equality at a threshold is allowed. To override the thresholds in Python, pass a `ValidationConfig` object.
+
+```python
+from datetime import datetime
+from pathlib import Path
+
+from src.build_factor_dataset import build_factor_dataset
+from src.validate_factor_dataset import ValidationConfig, validate_factor_dataset
+
+cutoff = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
+rows = build_factor_dataset(Path("data/staging.duckdb"), cutoff)
+config = ValidationConfig(min_completeness_pct=80, max_price_age_days=10, max_fundamental_age_days=160)
+print(validate_factor_dataset(rows, cutoff, config).to_json())
+```
+
+The standard 50-security fixture produces this report.
+
+```json
+{
+  "completeness": {
+    "annualized_volatility_63d": {"completeness_pct": 100.0, "missing_count": 0, "missing_pct": 0.0, "present_count": 50},
+    "beta_63d": {"completeness_pct": 100.0, "missing_count": 0, "missing_pct": 0.0, "present_count": 50},
+    "book_to_market": {"completeness_pct": 100.0, "missing_count": 0, "missing_pct": 0.0, "present_count": 50},
+    "market_cap_usd": {"completeness_pct": 100.0, "missing_count": 0, "missing_pct": 0.0, "present_count": 50},
+    "momentum_12_1": {"completeness_pct": 100.0, "missing_count": 0, "missing_pct": 0.0, "present_count": 50}
+  },
+  "cutoff": "2026-01-01T00:00:00+00:00",
+  "freshness": {
+    "factor_date": {"max_age_days": 0, "measured_count": 50, "stale_count": 0},
+    "fiscal_period_end": {"max_age_days": 92, "measured_count": 50, "stale_count": 0}
+  },
+  "issue_counts": {"error": 0, "warning": 0},
+  "issues": [],
+  "row_count": 50,
+  "status": "PASS"
+}
+```
+
+Freshness is measured in calendar days against the New York date of the row cutoff. A fiscal age measures time since the period end. Source-release eligibility is enforced by the upstream readers. Weekends, holidays, and ordinary quarterly reporting lags can increase measured ages, so freshness thresholds produce warnings. Field coverage uses the observed snapshot rows as its denominator.
+
 ## Synthetic Bloomberg daily prices
 
 Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.
