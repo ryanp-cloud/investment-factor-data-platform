@@ -14,17 +14,28 @@ eligible_prices AS (
         ORDER BY asof_timestamp DESC
     ) = 1
 ),
+market_sessions AS (
+    SELECT
+        price.trade_date,
+        lag(price.trade_date) OVER (ORDER BY price.trade_date) AS previous_session_date
+    FROM eligible_prices AS price
+    JOIN benchmark_universe USING (security_id)
+    GROUP BY price.trade_date
+),
 daily_returns AS (
     SELECT
-        security_id,
-        trade_date,
-        adjusted_close_price / lag(adjusted_close_price, 1) OVER (
-            PARTITION BY security_id ORDER BY trade_date
-        ) - 1 AS daily_return
-    FROM eligible_prices
+        price.security_id,
+        price.trade_date,
+        CASE
+            WHEN lag(price.trade_date) OVER stock_history = session.previous_session_date
+            THEN price.adjusted_close_price / lag(price.adjusted_close_price) OVER stock_history - 1
+        END AS daily_return
+    FROM eligible_prices AS price
+    JOIN market_sessions AS session USING (trade_date)
+    WINDOW stock_history AS (PARTITION BY price.security_id ORDER BY price.trade_date)
 ),
 daily_benchmark AS (
-    -- Retain every observed trade date, including dates with an incomplete benchmark.
+    -- Retain market sessions with an incomplete benchmark.
     SELECT
         stock.trade_date,
         count(stock.daily_return) FILTER (WHERE constituent.security_id IS NOT NULL) AS constituent_count,
@@ -48,7 +59,7 @@ trailing_pairs AS (
         stock.daily_return AS stock_return,
         CASE WHEN benchmark.constituent_count = 50 THEN benchmark.equal_weight_return END AS benchmark_return
     FROM security_dates AS security
-    JOIN daily_benchmark AS benchmark
+    LEFT JOIN daily_benchmark AS benchmark
         ON benchmark.trade_date BETWEEN security.first_date AND security.factor_date
     LEFT JOIN daily_returns AS stock
         ON stock.security_id = security.security_id AND stock.trade_date = benchmark.trade_date

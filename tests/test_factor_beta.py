@@ -157,7 +157,35 @@ def test_missing_constituent_stays_in_window_and_extra_stock_cannot_replace_it(e
 
     assert [row.security_id for row in rows] == [*MEMBERS, "US-EQ-0051"]
     assert all(row.factor_date == OBSERVED_DATES[-1] for row in rows)
-    assert all(row.paired_observation_count == 62 and row.beta_63d is None for row in rows)
+    assert all(row.paired_observation_count == 61 and row.beta_63d is None for row in rows)
+
+
+def test_non_benchmark_stock_cannot_bridge_a_missing_market_session(editable_database):
+    dates = OBSERVED_DATES[:40] + OBSERVED_DATES[41:]
+    with duckdb.connect(str(editable_database)) as database:
+        insert_prices(database, "US-EQ-0051", dates, [90] * 40 + [135] * (len(dates) - 40))
+
+    rows = compute_beta(editable_database, FULL_CUTOFF)
+
+    assert all(row.paired_observation_count == 63 and row.beta_63d is not None for row in rows[:-1])
+    assert rows[-1].security_id == "US-EQ-0051"
+    assert rows[-1].factor_date == OBSERVED_DATES[-1]
+    assert rows[-1].paired_observation_count == 61
+    assert rows[-1].beta_63d is None
+
+
+def test_only_benchmark_constituents_define_market_sessions(controlled_database, editable_database):
+    off_session_date = OBSERVED_DATES[40] + timedelta(days=1)
+    with duckdb.connect(str(editable_database)) as database:
+        insert_prices(database, "US-EQ-0051", [off_session_date], [90])
+
+    rows = compute_beta(editable_database, FULL_CUTOFF)
+
+    assert rows[:-1] == compute_beta(controlled_database, FULL_CUTOFF)
+    assert rows[-1].security_id == "US-EQ-0051"
+    assert rows[-1].factor_date == off_session_date
+    assert rows[-1].paired_observation_count == 0
+    assert rows[-1].beta_63d is None
 
 
 def test_missing_latest_benchmark_stays_at_the_security_latest_date(editable_database):
