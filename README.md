@@ -224,6 +224,44 @@ with duckdb.connect("data/staging.duckdb", read_only=True) as database:
     rows = database.execute(query, {"cutoff": cutoff}).fetchall()
 ```
 
+## Unified point-in-time factor dataset
+
+Stage both vendors and publish their canonical records before building the dataset.
+
+```sh
+python -m pip install -r requirements.txt
+python src/ingest_bloomberg_prices.py --database data/staging.duckdb
+python src/ingest_factset_fundamentals.py --database data/staging.duckdb
+python src/publish_canonical_prices.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+python src/publish_canonical_fundamentals.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+python src/build_factor_dataset.py --database data/staging.duckdb --asof 2026-01-01T00:00:00+00:00
+```
+
+`build_factor_dataset(database_path, asof)` calls the existing momentum, volatility, beta, and size/value readers with the same timezone-aware cutoff. It joins their results in memory by `security_id` and returns one named tuple per security in the size/value price universe. Each reader applies its canonical publication and source-availability rules independently. The builder checks for duplicate or unexpected security IDs, cutoff mismatches, and factor dates that differ from the selected price date.
+
+Insufficient history or missing fundamentals leave individual fields NULL. CSV output uses empty fields for NULLs and sorts by security ID.
+
+| Column | Meaning |
+| --- | --- |
+| `security_id` | Internal security identifier |
+| `factor_date` | Latest eligible price date |
+| `momentum_12_1` | Adjusted-close 12-1 momentum |
+| `annualized_volatility_63d` | Annualized sample volatility over 63 returns |
+| `beta_63d` | Beta against `SYNTH-EW-50` over 63 paired sessions |
+| `market_cap_usd` | Exact decimal market capitalization in USD |
+| `book_to_market` | USD book equity divided by market capitalization |
+| `fiscal_period_end` | Selected fundamentals period ending on or before the price date |
+| `price_source_record_id` | Source record ID for the selected price |
+| `fundamental_source_record_id` | Source record ID for the selected fundamentals |
+| `asof_cutoff` | Requested cutoff, represented in UTC |
+
+```csv
+security_id,factor_date,momentum_12_1,annualized_volatility_63d,beta_63d,market_cap_usd,book_to_market,fiscal_period_end,price_source_record_id,fundamental_source_record_id,asof_cutoff
+US-EQ-0001,2025-12-31,-0.1420289855072464,0.35687552015127144,1.378016675400877,79314726513.140000,0.0834912600785798,2025-09-30,SYNTH-BBG-0001-2025-12-31,SYNTH-FDS-0001-2025-09-30,2026-01-01T00:00:00+00:00
+```
+
+The first canonical publication determines how far back the dataset can be queried. A database first published on January 1, 2026, returns zero securities at earlier cutoffs. Valuations still depend on the age of the selected price and reported shares, and beta retains the synthetic benchmark's fixed membership and self-inclusion assumptions. The four readers open separate read-only connections, so run the builder against stable canonical data for a consistent cross-factor result.
+
 ## Synthetic Bloomberg daily prices
 
 Run `python src/generate_market_prices.py` to regenerate `data/raw/bloomberg_prices.csv` from the existing security master. The generator uses a fixed seed and writes one USD observation per security per weekday from January 2, 2024, through December 31, 2025. The simplified calendar includes exchange holidays that fall on weekdays.
